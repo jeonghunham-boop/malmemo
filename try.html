@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>말메모 시험판</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; line-height: 1.5; background: #f6f5f2; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 16px; color: #666; font-size: 14px; }
+  section { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  button, label.btn { display: block; width: 100%; box-sizing: border-box; min-height: 52px; font-size: 17px; border: 0; border-radius: 12px; background: #2f5d50; color: #fff; margin-top: 8px; text-align: center; line-height: 52px; }
+  button.light { background: #e6e3dc; color: #222; }
+  .out { margin-top: 10px; padding: 10px; background: #f1efe9; border-radius: 10px; font-size: 14px; white-space: pre-wrap; word-break: break-all; min-height: 20px; }
+  input[type=file] { display: none; }
+  @media (prefers-color-scheme: dark) { body { background: #191918; color: #eee; } section { background: #262624; } .out { background: #333330; } button.light { background: #444; color: #eee; } p.sub { color: #aaa; } }
+</style>
+</head>
+<body>
+<h1>말메모 시험판</h1>
+<p class="sub">세 가지를 차례로 눌러 보고, 맨 아래 「결과 복사」를 눌러 클로드에게 붙여 넣어 주세요.</p>
+
+<section>
+  <h2>① 말하기 → 글자</h2>
+  <button id="b1">🎤 눌러서 말하기</button>
+  <div class="out" id="o1">아직 안 함</div>
+</section>
+
+<section>
+  <h2>② 소리로 읽어 주기</h2>
+  <button id="b2">🔊 읽어 주기</button>
+  <div class="out" id="o2">아직 안 함</div>
+</section>
+
+<section>
+  <h2>③ 노트 + 사진을 볼트에 저장</h2>
+  <label class="btn light" for="pick">📷 사진 1장 고르기</label>
+  <input type="file" id="pick" accept="image/*">
+  <button id="b3">노트 + 사진 함께 저장</button>
+  <button id="b3b" class="light">노트만 저장</button>
+  <div class="out" id="o3">아직 안 함</div>
+  <p class="sub" style="margin-top:10px">공유 창이 뜨면 「파일에 저장」 → Obsidian › my-brain › 00_인박스 를 골라 주세요.</p>
+</section>
+
+<section>
+  <h2>결과</h2>
+  <button id="copy" class="light">결과 복사</button>
+  <div class="out" id="all"></div>
+</section>
+
+<script>
+const R = { 환경: '', 말하기: '안 함', 읽기: '안 함', 저장: '안 함' };
+const $ = id => document.getElementById(id);
+function show(id, key, text) { $(id).textContent = text; R[key] = text; renderAll(); }
+function renderAll() { $('all').textContent = Object.entries(R).map(([k, v]) => `[${k}] ${v}`).join('\n'); }
+
+R.환경 = `홈화면앱=${navigator.standalone === true ? '예' : '아니오'} / 인식지원=${!!(window.SpeechRecognition || window.webkitSpeechRecognition)} / 읽기지원=${'speechSynthesis' in window} / 공유지원=${!!navigator.share} / ${navigator.userAgent}`;
+renderAll();
+
+// ① 말하기
+$('b1').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return show('o1', '말하기', '지원 안 함 (이 브라우저에는 음성 인식 기능이 없음)');
+  const r = new SR();
+  r.lang = 'ko-KR'; r.interimResults = true; r.continuous = false;
+  let finalText = '';
+  show('o1', '말하기', '듣는 중… 말씀해 주세요');
+  r.onresult = e => {
+    let t = '';
+    for (const res of e.results) t += res[0].transcript;
+    finalText = t;
+    $('o1').textContent = '듣는 중: ' + t;
+  };
+  r.onerror = e => show('o1', '말하기', '오류: ' + e.error);
+  r.onend = () => { if (finalText) show('o1', '말하기', '성공: ' + finalText); else if (R.말하기.startsWith('듣는')) show('o1', '말하기', '끝났지만 인식된 말 없음'); };
+  try { r.start(); } catch (err) { show('o1', '말하기', '시작 실패: ' + err.message); }
+};
+
+// ② 읽기
+$('b2').onclick = () => {
+  if (!('speechSynthesis' in window)) return show('o2', '읽기', '지원 안 함');
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance('안녕하세요, 오늘 하루 어땠어요?');
+  u.lang = 'ko-KR';
+  const ko = speechSynthesis.getVoices().filter(v => v.lang.startsWith('ko'));
+  if (ko[0]) u.voice = ko[0];
+  u.onstart = () => show('o2', '읽기', `읽는 중 (한국어 목소리 ${ko.length}개: ${ko.map(v => v.name).join(', ') || '목록 없음'})`);
+  u.onend = () => show('o2', '읽기', R.읽기.replace('읽는 중', '끝까지 읽음') + ' — 소리가 들렸나요?');
+  u.onerror = e => show('o2', '읽기', '오류: ' + e.error);
+  speechSynthesis.speak(u);
+};
+
+// ③ 저장
+let photo = null;
+$('pick').onchange = e => { photo = e.target.files[0] || null; $('o3').textContent = photo ? `사진 고름: ${photo.type}, ${Math.round(photo.size / 1024)}KB` : '사진 없음'; };
+
+async function toJpeg(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.8));
+}
+
+async function doShare(withPhoto) {
+  const log = [];
+  try {
+    if (!navigator.share) throw new Error('이 브라우저는 공유 기능이 없음');
+    const body = '---\ntype: 데일리\ncreated: 2026-12-14\ntags: [시험]\n---\n\n# 시험 노트\n\n말메모 시험판에서 저장한 노트입니다.\n' + (withPhoto ? '\n![[시험 사진.jpg]]\n' : '');
+    let files = null;
+    for (const mime of ['text/markdown', 'text/plain']) {
+      const list = [new File([body], '시험 노트.md', { type: mime })];
+      if (withPhoto) {
+        if (!photo) throw new Error('먼저 사진을 골라 주세요');
+        const jpg = await toJpeg(photo);
+        log.push(`사진 변환: ${Math.round(jpg.size / 1024)}KB`);
+        list.push(new File([jpg], '시험 사진.jpg', { type: 'image/jpeg' }));
+      }
+      const ok = navigator.canShare ? navigator.canShare({ files: list }) : '모름';
+      log.push(`${mime} 공유 가능=${ok}`);
+      if (ok) { files = list; break; }
+    }
+    if (!files) throw new Error('파일 공유를 받아 주지 않음');
+    await navigator.share({ files });
+    log.push('공유 창 완료(성공)');
+  } catch (err) {
+    log.push(`${err.name === 'AbortError' ? '취소함' : '오류'}: ${err.name} ${err.message}`);
+  }
+  show('o3', '저장', (withPhoto ? '[노트+사진] ' : '[노트만] ') + log.join(' → '));
+}
+$('b3').onclick = () => doShare(true);
+$('b3b').onclick = () => doShare(false);
+
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('all').textContent); $('copy').textContent = '복사했어요'; }
+  catch { $('copy').textContent = '복사 실패 — 아래 글을 길게 눌러 복사해 주세요'; }
+};
+</script>
+</body>
+</html>
