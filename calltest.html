@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>말메모 통화 시험</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 20px; line-height: 1.5; background: #f6f5f2; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 14px; color: #666; font-size: 15px; }
+  button { display: block; width: 100%; box-sizing: border-box; min-height: 56px; font-size: 18px; border: 0; border-radius: 12px; background: #2f5d50; color: #fff; margin-top: 10px; }
+  button.light { background: #e6e3dc; color: #222; }
+  button.stop { background: #a33; }
+  [hidden] { display: none !important; }
+  #now { margin-top: 14px; padding: 18px; background: #fff; border-radius: 14px; font-size: 20px; text-align: center; min-height: 30px; }
+  .out { margin-top: 10px; padding: 10px; background: #f1efe9; border-radius: 10px; font-size: 13px; white-space: pre-wrap; word-break: break-all; min-height: 20px; }
+  @media (prefers-color-scheme: dark) { body { background: #191918; color: #eee; } #now { background: #262624; } .out { background: #333330; } button.light { background: #444; color: #eee; } p.sub { color: #aaa; } }
+</style>
+</head>
+<body>
+<h1>말메모 통화 시험</h1>
+<p class="sub">「시작」을 한 번만 누른 뒤, 화면을 건드리지 말고 세 번쯤 말해 보세요. 한 번 말할 때마다 앱이 들은 말을 소리로 따라 읽고, 다시 듣습니다. 끝낼 때는 「그만」이라고 말하세요. 이 시험은 클로드를 부르지 않아 요금이 나가지 않습니다.</p>
+
+<button id="start">📞 시작</button>
+<button id="stop" class="stop" hidden>끝내기</button>
+<div id="now">아직 시작 전</div>
+
+<button id="copy" class="light">결과 복사</button>
+<div class="out" id="log"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const lines = [];
+let t0 = 0, running = false, round = 0, quiet = 0, recog = null, lock = null, keep = null;
+const MAX_ROUND = 5, MAX_QUIET = 3;
+
+function log(s) {
+  const sec = t0 ? ((Date.now() - t0) / 1000).toFixed(1) + '초 ' : '';
+  lines.push(sec + s); $('log').textContent = lines.join('\n');
+}
+function now(s) { $('now').textContent = s; }
+
+log(`환경: 홈화면앱=${navigator.standalone === true ? '예' : '아니오'} / 인식=${!!SR} / 읽기=${'speechSynthesis' in window} / 화면켜두기=${'wakeLock' in navigator} / ${navigator.userAgent}`);
+
+async function begin() {
+  if (running) return;
+  if (!SR) { log('이 브라우저는 음성 인식을 지원하지 않음'); now('이 브라우저에서는 안 돼요'); return; }
+  running = true; round = 0; quiet = 0; t0 = Date.now();
+  $('start').hidden = true; $('stop').hidden = false;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+  if ('wakeLock' in navigator) {
+    try { lock = await navigator.wakeLock.request('screen'); log('화면 켜두기: 됨'); }
+    catch (e) { log('화면 켜두기: 안 됨 (' + e.name + ')'); }
+  }
+  listen('처음(버튼 누름)');
+}
+
+function finish(why) {
+  if (!running) return;
+  running = false;
+  try { if (recog) recog.abort(); } catch (e) {}
+  recog = null;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  try { if (lock) lock.release(); } catch (e) {}
+  lock = null;
+  $('start').hidden = false; $('stop').hidden = true;
+  log('끝: ' + why); now('끝났어요. 아래 「결과 복사」를 눌러 주세요.');
+}
+
+function listen(how) {
+  if (!running) return;
+  const r = new SR();
+  r.lang = 'ko-KR'; r.interimResults = true; r.continuous = false;
+  let heard = '', lastAt = 0, startedAt = Date.now(), err = '';
+  r.onstart = () => { log(`듣기 시작됨 [${how}]`); now('🎤 듣고 있어요… 말씀하세요'); };
+  r.onresult = e => { heard = Array.from(e.results).map(x => x[0].transcript).join(''); lastAt = Date.now(); now('🎤 ' + heard); };
+  r.onerror = e => { err = e.error; log(`듣기 오류 [${how}]: ${e.error}`); };
+  r.onend = () => {
+    recog = null;
+    if (!running) return;
+    const text = heard.trim();
+    if (err === 'not-allowed' || err === 'service-not-allowed') return finish('자동으로 다시 듣기가 막힘(' + err + ')');
+    if (!text) {
+      quiet++;
+      log(`아무 말 없이 듣기가 끝남 (${((Date.now() - startedAt) / 1000).toFixed(1)}초 기다림, ${quiet}번째)`);
+      if (quiet >= MAX_QUIET) return finish('조용해서 멈춤');
+      return setTimeout(() => listen('조용해서 다시'), 300);
+    }
+    quiet = 0; round++;
+    log(`${round}번째 들음: 글자 ${text.length}자, 말 끝난 뒤 ${((Date.now() - lastAt) / 1000).toFixed(1)}초 만에 끝남`);
+    if (/그만|끝내/.test(text.replace(/\s/g, '')) && text.length <= 12) return finish('「그만」을 알아들음');
+    if (round >= MAX_ROUND) return say('다섯 번 주고받았어요. 시험을 마칩니다.', () => finish('다섯 번 완료'));
+    say(`${round}번째. 이렇게 들었어요. ${text}. 다시 말씀해 주세요.`, () => setTimeout(() => listen('읽은 뒤 자동'), 300));
+  };
+  try { r.start(); recog = r; }
+  catch (e) { log(`듣기 시작 실패 [${how}]: ${e.name} ${e.message}`); finish('듣기를 시작하지 못함'); }
+}
+
+function say(text, after) {
+  if (!running) return;
+  now('🔊 ' + text);
+  let done = false;
+  const next = why => { if (done) return; done = true; clearTimeout(timer); log('읽기 끝 (' + why + ')'); if (running) after(); };
+  const u = new SpeechSynthesisUtterance(text);
+  keep = u;   // 사파리가 중간에 치워 버려 끝 신호가 안 오는 것을 막는다
+  u.lang = 'ko-KR';
+  const ko = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('ko'));
+  if (ko) u.voice = ko;
+  u.onstart = () => log('읽기 시작');
+  u.onend = () => next('끝 신호 옴');
+  u.onerror = e => next('읽기 오류 ' + e.error);
+  const timer = setTimeout(() => next('끝 신호 없음, 시간으로 넘김'), 4000 + text.length * 350);
+  try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { next('읽기 실패 ' + e.name); }
+}
+
+document.addEventListener('visibilitychange', () => { if (t0) log('화면 상태: ' + (document.hidden ? '가려짐(잠금·다른 앱)' : '다시 보임')); });
+$('start').onclick = begin;
+$('stop').onclick = () => finish('버튼으로 끝냄');
+$('copy').onclick = async () => {
+  const text = lines.join('\n');
+  try { await navigator.clipboard.writeText(text); $('copy').textContent = '복사했어요'; }
+  catch (e) { $('copy').textContent = '복사 실패 — 아래 글자를 길게 눌러 복사'; }
+};
+</script>
+</body>
+</html>
