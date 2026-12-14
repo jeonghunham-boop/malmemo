@@ -66,7 +66,15 @@ const Core = (() => {
   const WEEKEND_TOPICS = ['동선', '식당', '장소', '추억'];
 
   // ---------- 대화 중 지시문 ----------
-  function chatSystemPrompt(mode, date) {
+  function chatSystemPrompt(mode, date, opts) {
+    const text = baseSystemPrompt(mode, date);
+    if (!opts || !opts.call) return text;
+    return text.replace(/"정리해서 저장을 눌러 주세요"/g, '"저장해 줘라고 말씀해 주세요"') + '\n' + [
+      '- 지금은 전화 통화처럼 말로만 주고받는 중입니다. 사용자는 화면을 보지 않습니다.',
+      '- 사용자가 끝내려면 "그만", 노트로 저장하려면 "저장해 줘"라고 말하면 됩니다. 충분히 이야기했으면 그렇게 안내합니다.',
+    ].join('\n');
+  }
+  function baseSystemPrompt(mode, date) {
     const today = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${DAYS[date.getDay()]}요일`;
     const common = [
       `오늘은 ${today}입니다.`,
@@ -382,6 +390,56 @@ const Core = (() => {
   }
 
 
+  // ---------- 통화 모드 ----------
+  const CALL_MODEL = 'claude-sonnet-5-5';
+
+  // 말 전체가 명령일 때만 명령으로 본다. "다 끝냈어", "저장 안 할래" 같은 말은 대화.
+  const STOP_WORDS = /^(이제)?(통화)?(그만|끝|종료)(해|할래|하자|할게|낼게|내|내자)?(줘|요|주세요)?$/;
+  const SAVE_WORDS = /^(이제)?저장(해|하자|할래|해줄래)?(줘|요|주세요)?$/;
+  function callCommand(text) {
+    const t = String(text || '').replace(/[\s\p{P}\p{S}]/gu, '');
+    if (SAVE_WORDS.test(t)) return 'save';
+    if (STOP_WORDS.test(t)) return 'stop';
+    return '';
+  }
+
+  // 듣기 → 답 받기 → 읽기 → 다시 듣기. 실제 마이크·소리·클로드는 바깥에서 넣어 준다.
+  function createCall({ listen, reply, speak, onState, maxQuiet = 3 }) {
+    let running = false, ended = false, count = 0;
+    const emit = (name, extra) => { try { onState && onState(name, { count, ...(extra || {}) }); } catch (e) {} };
+    function stop(reason, message) {
+      if (ended) return;
+      running = false; ended = true;
+      emit('ended', message ? { reason: reason || 'user', message } : { reason: reason || 'user' });
+    }
+    async function start() {
+      if (running || ended) return;
+      running = true;
+      let quiet = 0;
+      try {
+        while (running) {
+          emit('listening');
+          const heard = String((await listen()) || '').trim();
+          if (!running) break;
+          if (!heard) { if (++quiet >= maxQuiet) return stop('quiet'); continue; }
+          quiet = 0;
+          const cmd = callCommand(heard);
+          if (cmd === 'stop') return stop('command');
+          if (cmd === 'save') return stop('save');
+          emit('thinking');
+          const answer = await reply(heard);
+          if (!running) break;
+          count++;
+          emit('speaking');
+          await speak(answer);
+        }
+      } catch (e) {
+        stop('error', (e && e.message) || '문제가 생겼어요.');
+      }
+    }
+    return { start, stop: reason => stop(reason || 'user'), isRunning: () => running };
+  }
+
   function extractLinks(text) {
     const found = String(text || '').match(/https?:\/\/[^\s<>"')\]]+/g) || [];
     return [...new Set(found.map(u => u.replace(/[.,!?;:]+$/, '')))];
@@ -393,5 +451,6 @@ const Core = (() => {
     summaryPrompt, parseSummary, takeMeta, assembleNote, redact, forSpeech,
     buildRequest, toApiMessages, callClaude, errorMessage, MODELS, DEFAULT_MODEL,
     extractLinks, cleanKey, keyProblem, ensurePhotoEmbeds, stripPhotoEmbeds,
+    CALL_MODEL, callCommand, createCall,
   };
 })();

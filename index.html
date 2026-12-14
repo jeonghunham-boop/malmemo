@@ -77,6 +77,11 @@
   .small { font-size: 14px; color: var(--sub); margin: 6px 2px; }
   .hist { font-size: 14px; color: var(--sub); padding-left: 20px; }
   input[type=file] { display: none; }
+  .callbar { text-align: center; padding: 6px 0 2px; }
+  .callstate { font-size: 22px; font-weight: 700; margin: 4px 0; }
+  .callheard { min-height: 1.55em; color: var(--sub); font-size: 15px; word-break: break-word; }
+  .callcount { font-size: 14px; color: var(--sub); }
+  .big.end { background: var(--warn); color: #fff; min-height: 60px; font-size: 19px; }
 </style>
 </head>
 <body>
@@ -99,9 +104,16 @@
     <textarea id="input" rows="1" placeholder="말해 주세요"></textarea>
     <button class="send" id="sendBtn" aria-label="보내기">▶</button>
     <button class="mic" id="micBtn" aria-label="말하기">🎤</button>
+    <button class="send" id="callBtn" aria-label="통화 시작">📞</button>
   </div>
   <p class="hint" id="hint"></p>
   <button class="big" id="makeBtn">정리해서 저장</button>
+  <div class="callbar" id="callBar" hidden>
+    <p class="callstate" id="callState"></p>
+    <p class="callheard" id="callHeard"></p>
+    <p class="callcount" id="callCount"></p>
+    <button class="big end" id="callEnd">통화 끝내기</button>
+  </div>
   <input type="file" id="pick" accept="image/*" multiple>
 </footer>
 
@@ -150,7 +162,7 @@
   </div>
 </section>
 
-<script src="core.js?v=4"></script>
+<script src="core.js?v=6"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -340,7 +352,7 @@ async function renderStrip() {
 }
 function setBusy(b, text) {
   busy = b;
-  ['sendBtn', 'micBtn', 'makeBtn', 'fixSend', 'fixMic', 'saveBtn'].forEach(id => { $(id).disabled = b; });
+  ['sendBtn', 'micBtn', 'callBtn', 'makeBtn', 'fixSend', 'fixMic', 'saveBtn'].forEach(id => { $(id).disabled = b; });
   if (text !== undefined) { $('hint').textContent = text; $('draftHint').textContent = text; }
 }
 
@@ -387,6 +399,120 @@ async function sendUserText(text) {
     setBusy(false, ''); renderChat({ cls: 'error', text: e.message });
   }
 }
+
+// ---------- 통화 ----------
+// 듣기 → 자동 전송 → 답 읽기 → 다시 듣기. 반복 규칙은 Core.createCall.
+let call = null, wakeLock = null, callUtter = null;
+let LISTEN_LIMIT_MS = 30000;   // 아이폰이 끝 신호를 안 줄 때 대비
+function listenOnce(onPartial) {
+  return new Promise((resolve, reject) => {
+    if (!SR || srBlocked) return reject(new Error('이 화면에서는 통화를 쓸 수 없어요. 🎤 버튼으로 말해 주세요.'));
+    const r = new SR();
+    r.lang = 'ko-KR'; r.interimResults = true; r.continuous = false;
+    let heard = '', err = '', settled = false, soft = null, hard = null;
+    const settle = fn => { if (settled) return; settled = true; clearTimeout(soft); clearTimeout(hard); if (recog === r) recog = null; fn(); };
+    r.onresult = e => { heard = Array.from(e.results).map(x => x[0].transcript).join(''); onPartial(heard); };
+    r.onerror = e => { err = e.error; };
+    r.onend = () => settle(() => {
+      if (err === 'not-allowed' || err === 'service-not-allowed') { srBlocked = true; reject(new Error('마이크를 쓸 수 없어서 통화를 멈췄어요. 🎤 버튼으로 말해 주세요.')); }
+      else resolve(heard.trim());   // 조용함·잡음은 빈 말로 넘긴다
+    });
+    // 끝 신호가 오지 않으면 멈추게 하고, 그래도 안 오면 들은 데까지로 넘어간다
+    soft = setTimeout(() => {
+      try { r.stop(); } catch (e) {}
+      hard = setTimeout(() => { try { r.abort(); } catch (e) {} settle(() => resolve(heard.trim())); }, 3000);
+    }, LISTEN_LIMIT_MS);
+    try { r.start(); recog = r; }
+    catch (e) { recog = null; reject(new Error('마이크를 켜지 못했어요. 📞를 다시 눌러 주세요.')); }
+  });
+}
+function speakAndWait(text) {
+  return new Promise(resolve => {
+    const t = Core.forSpeech(text);
+    if (!t || !('speechSynthesis' in window)) return resolve();
+    let done = false;
+    const fin = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+    const u = new SpeechSynthesisUtterance(t);
+    callUtter = u;   // 사파리가 중간에 치워 끝 신호가 안 오는 것을 막는다
+    u.lang = 'ko-KR';
+    const ko = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('ko'));
+    if (ko) u.voice = ko;
+    u.onend = fin; u.onerror = fin;
+    const timer = setTimeout(fin, 4000 + t.length * 350);   // 끝 신호가 끝내 안 와도 다음으로
+    stopSpeaking(); speechSynthesis.speak(u);
+  });
+}
+async function callReply(text) {
+  const live = call, m = cur();
+  touch();
+  m.turns.push({ role: 'user', text });
+  if (state.mode === '자료' && addLinks(text)) renderStrip();
+  m.draft = null;
+  saveState(); renderChat();
+  const s = Settings.get();
+  const reply = await Core.callClaude({
+    apiKey: s.apiKey, model: Core.CALL_MODEL, effort: 'low',
+    system: Core.chatSystemPrompt(state.mode, new Date(), { call: true }),
+    messages: Core.toApiMessages(chatTurns()),
+  });
+  if (call !== live) return reply;   // 통화가 이미 끝났으면 늦게 온 답은 버린다(대화 순서가 섞이지 않게)
+  m.turns.push({ role: 'assistant', text: reply });
+  saveState(); renderChat();
+  return reply;
+}
+// 미리보기에서 가짜로 바꿔 끼울 수 있게 밖에 둔다
+window.CallIO = { listen: () => listenOnce(t => { $('callHeard').textContent = t; }), reply: callReply, speak: speakAndWait };
+
+function setCallUi(on) {
+  $('callBar').hidden = !on;
+  document.querySelector('footer .row').hidden = on;
+  $('makeBtn').hidden = on; $('hint').hidden = on;
+  if (on) { $('callState').textContent = '📞 통화를 시작해요'; $('callHeard').textContent = ''; $('callCount').textContent = ''; }
+}
+function onCallState(name, info) {
+  $('callCount').textContent = info.count ? `${info.count}번 주고받음 · 끝내려면 "그만"` : '끝내려면 "그만", 저장하려면 "저장해 줘"';
+  if (name === 'listening') { $('callState').textContent = '🎤 듣고 있어요. 말씀하세요'; $('callHeard').textContent = ''; }
+  else if (name === 'thinking') $('callState').textContent = '💭 생각하고 있어요…';
+  else if (name === 'speaking') { $('callState').textContent = '🔊 읽고 있어요'; $('callHeard').textContent = ''; }
+  else if (name === 'ended') finishCall(info);
+}
+const CALL_END_TEXT = {
+  command: '통화를 끝냈어요.', user: '통화를 끝냈어요.',
+  quiet: '한동안 말씀이 없어서 통화를 멈췄어요. 대화는 그대로 있어요.',
+  hidden: '화면이 꺼져서 통화를 멈췄어요. 대화는 그대로 있어요.',
+  save: '통화를 끝내고 노트로 정리해요.',
+};
+function finishCall(info) {
+  call = null;
+  if (recog) try { recog.abort(); } catch (e) {}
+  stopSpeaking();
+  try { if (wakeLock) wakeLock.release(); } catch (e) {}
+  wakeLock = null;
+  setCallUi(false);
+  if (info.reason === 'error') return renderChat({ cls: 'error', text: info.message });
+  if (info.reason === 'save' && !cur().turns.some(t => t.role === 'user')) return renderChat({ text: '아직 나눈 이야기가 없어서 저장할 것이 없어요.' });
+  renderChat({ cls: 'ok', text: CALL_END_TEXT[info.reason] || CALL_END_TEXT.user });
+  if (info.reason === 'save') makeDraft();
+}
+async function startCall() {
+  if (busy || call) return;
+  const kp = Core.keyProblem(Settings.get().apiKey);
+  if (kp) return renderChat({ cls: 'error', text: Core.errorMessage(kp) });
+  unlockSpeech(); stopSpeaking();
+  if (recog) { try { recog.abort(); } catch (e) {} recog = null; $('micBtn').classList.remove('on'); }
+  call = Core.createCall({
+    listen: () => window.CallIO.listen(), reply: t => window.CallIO.reply(t), speak: t => window.CallIO.speak(t),
+    onState: onCallState,
+  });
+  const c = call;
+  setCallUi(true);
+  let lock = null;
+  try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  if (call !== c) { try { if (lock) lock.release(); } catch (e) {} return; }   // 기다리는 사이 끝냄
+  wakeLock = lock;
+  await c.start();
+}
+function endCall(reason) { if (call) call.stop(reason); }
 
 // ---------- 초안 ----------
 let draftPhotos = [];   // 초안 화면에서 쓰는 사진 캐시 {name, blob, url}
@@ -574,7 +700,7 @@ function closeSettings() {
 // ---------- 연결 ----------
 function wire() {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-    if (busy) return;
+    if (busy || call) return;
     stopSpeaking(); state.mode = b.dataset.mode; saveState(); $('hint').textContent = '';
     renderTabs(); renderChat(); renderStrip();
   });
@@ -584,6 +710,9 @@ function wire() {
   $('sendBtn').onclick = send;
   $('micBtn').onclick = () => startListening(input, $('micBtn'), $('hint'), send);
   $('makeBtn').onclick = makeDraft;
+  $('callBtn').onclick = startCall;
+  $('callEnd').onclick = () => endCall('user');
+  document.addEventListener('visibilitychange', () => { if (document.hidden) endCall('hidden'); });
 
   $('photoBtn').onclick = () => $('pick').click();
   $('pick').onchange = async e => {
@@ -618,7 +747,7 @@ function wire() {
   $('saveBtn').onclick = saveDraft;
   $('keepShots').onchange = renderDraft;
 
-  $('openSettings').onclick = openSettings;
+  $('openSettings').onclick = () => { if (!call) openSettings(); };
   $('resetBtn').onclick = async () => { await resetMode(); closeSettings(); };
   $('settingsBack').onclick = closeSettings;
   $('pasteKey').onclick = async () => {
