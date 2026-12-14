@@ -303,6 +303,7 @@ const Core = (() => {
     network: '인터넷 연결을 확인해 주세요. 대화는 그대로 남아 있어요.',
     refusal: '클로드가 이 내용에는 답하지 못했어요. 말을 바꿔서 다시 해 주세요.',
     empty: '클로드의 답이 비어 있었어요. 다시 눌러 주세요.',
+    badkey: 'API 키가 올바르지 않아요. ⚙︎에서 키 칸을 지우고, 콘솔에서 키(sk-ant-로 시작)를 다시 복사해 붙여 주세요.',
     timeout: '클로드의 답이 너무 오래 걸려서 멈췄어요. 다시 눌러 주세요. 대화는 그대로 남아 있어요.',
   };
 
@@ -349,8 +350,17 @@ const Core = (() => {
     return out;
   }
 
+  function cleanKey(k) { return String(k || '').replace(/\s+/g, ''); }
+  function keyProblem(k) {
+    const key = cleanKey(k);
+    if (!key) return 'nokey';
+    return /^sk-ant-[A-Za-z0-9_-]+$/.test(key) ? '' : 'badkey';
+  }
+
   async function callClaude({ apiKey, model, system, messages, effort, fetchFn, timeoutMs }) {
-    if (!apiKey) throw new Error(errorMessage('nokey'));
+    apiKey = cleanKey(apiKey);
+    const kp = keyProblem(apiKey);
+    if (kp) throw new Error(errorMessage(kp));
     const req = buildRequest({ model, system, messages, effort });
     const ctl = new AbortController();
     let timedOut = false;
@@ -360,7 +370,7 @@ const Core = (() => {
       res = await (fetchFn || fetch)(req.url, { method: 'POST', headers: req.headers(apiKey), body: JSON.stringify(req.body), signal: ctl.signal });
       if (res.ok) data = await res.json();
     } catch (e) {
-      throw new Error(errorMessage(timedOut ? 'timeout' : 'network'));
+      throw new Error(errorMessage(timedOut ? 'timeout' : 'network') + (timedOut ? '' : ` (${(e && e.name) || '오류'}: ${String((e && e.message) || '').slice(0, 60)})`));
     } finally {
       clearTimeout(timer);
     }
@@ -382,6 +392,6 @@ const Core = (() => {
     stamp, safeTitle, noteFileName, photoFileName, frontmatter, isWeekend, chatSystemPrompt,
     summaryPrompt, parseSummary, takeMeta, assembleNote, redact, forSpeech,
     buildRequest, toApiMessages, callClaude, errorMessage, MODELS, DEFAULT_MODEL,
-    extractLinks, ensurePhotoEmbeds, stripPhotoEmbeds,
+    extractLinks, cleanKey, keyProblem, ensurePhotoEmbeds, stripPhotoEmbeds,
   };
 })();

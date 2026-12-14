@@ -150,7 +150,7 @@
   </div>
 </section>
 
-<script src="core.js?v=3"></script>
+<script src="core.js?v=4"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -565,9 +565,10 @@ function openSettings() {
   $('settingsSheet').classList.add('open');
 }
 function closeSettings() {
-  Settings.set({ apiKey: $('keyInput').value.trim(), model: $('modelSel').value, speak: $('speakToggle').checked });
+  Settings.set({ apiKey: Core.cleanKey($('keyInput').value), model: $('modelSel').value, speak: $('speakToggle').checked });
   $('settingsSheet').classList.remove('open');
-  renderChat(Settings.get().apiKey ? undefined : { cls: 'error', text: Core.errorMessage('nokey') });
+  const kp = Core.keyProblem(Settings.get().apiKey);
+  renderChat(kp ? { cls: 'error', text: Core.errorMessage(kp) } : undefined);
 }
 
 // ---------- 연결 ----------
@@ -628,7 +629,7 @@ function wire() {
 
 loadState(); wire(); renderTabs(); renderStrip();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-renderChat(Settings.get().apiKey ? undefined : { cls: 'error', text: Core.errorMessage('nokey') });
+{ const kp = Core.keyProblem(Settings.get().apiKey); renderChat(kp ? { cls: 'error', text: Core.errorMessage(kp) } : undefined); }
 </script>
 </body>
 </html>
