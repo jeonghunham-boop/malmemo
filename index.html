@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="말메모">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191918" media="(prefers-color-scheme: dark)">
+<title>말메모</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1f1f1d; --sub: #6b6a66; --line: #e3e0d8;
+    --accent: #2f5d50; --accent-ink: #ffffff; --soft: #ecebe5; --me: #dfeae5; --warn: #9a3b2c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #191918; --card: #262624; --ink: #eeeeea; --sub: #a3a29c; --line: #3a3a36;
+      --accent: #5fa08c; --accent-ink: #10201b; --soft: #30302d; --me: #2c423a; --warn: #e08a78; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: -apple-system, system-ui, "Apple SD Gothic Neo", sans-serif; background: var(--bg); color: var(--ink);
+    font-size: 17px; line-height: 1.55; display: flex; flex-direction: column; height: 100dvh; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  header { display: flex; align-items: center; gap: 6px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; border-bottom: 1px solid var(--line); }
+  .tabs { display: flex; flex: 1; background: var(--soft); border-radius: 12px; padding: 3px; }
+  .tabs button { flex: 1; min-height: 42px; border-radius: 10px; color: var(--sub); font-weight: 600; }
+  .tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .icon-btn { width: 48px; height: 48px; border-radius: 12px; font-size: 22px; }
+  main { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+  .bubble { max-width: 86%; padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; word-break: break-word; }
+  .bubble.assistant { background: var(--card); align-self: flex-start; border-bottom-left-radius: 5px; }
+  .bubble.user { background: var(--me); align-self: flex-end; border-bottom-right-radius: 5px; }
+  .note { align-self: center; color: var(--sub); font-size: 14px; text-align: center; padding: 4px 10px; }
+  .note.error { color: var(--warn); background: var(--card); border-radius: 12px; padding: 10px 14px; max-width: 92%; }
+  .note.ok { color: var(--accent); }
+  .empty { margin: auto; text-align: center; color: var(--sub); padding: 20px; }
+  .strip { display: flex; gap: 8px; padding: 0 12px; overflow-x: auto; }
+  .strip:empty { display: none; }
+  .strip .ph { position: relative; flex: none; margin-bottom: 8px; }
+  .strip img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; display: block; }
+  .strip .x { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 13px; background: var(--ink); color: var(--bg); font-size: 14px; line-height: 26px; }
+  .chip { flex: none; display: flex; align-items: center; gap: 6px; background: var(--soft); border-radius: 10px; padding: 6px 10px; font-size: 14px; max-width: 240px; margin-bottom: 8px; }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  footer { border-top: 1px solid var(--line); padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px); background: var(--bg); }
+  .row { display: flex; align-items: flex-end; gap: 6px; }
+  textarea { flex: 1; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 11px 12px; resize: none; min-height: 48px; max-height: 120px; }
+  .mic { width: 56px; height: 56px; border-radius: 28px; background: var(--accent); color: var(--accent-ink); font-size: 24px; flex: none; }
+  .mic.on { background: var(--warn); color: #fff; animation: pulse 1.2s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.08); } }
+  .send { width: 48px; height: 48px; border-radius: 24px; background: var(--soft); font-size: 18px; flex: none; }
+  .big { display: block; width: 100%; min-height: 52px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-weight: 700; margin-top: 8px; }
+  .big.light { background: var(--soft); color: var(--ink); font-weight: 600; }
+  .big:disabled, .mic:disabled, .send:disabled { opacity: .45; }
+  .hint { font-size: 14px; color: var(--sub); margin: 6px 2px 0; min-height: 0; }
+  .hint:empty { display: none; }
+  .sheet { position: fixed; inset: 0; background: var(--bg); display: none; flex-direction: column; z-index: 10; }
+  .sheet.open { display: flex; }
+  .sheet .head { display: flex; align-items: center; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; border-bottom: 1px solid var(--line); }
+  .sheet .head h2 { flex: 1; font-size: 18px; margin: 0 0 0 6px; }
+  .sheet .body { flex: 1; overflow-y: auto; padding: 16px; -webkit-overflow-scrolling: touch; }
+  .sheet .foot { border-top: 1px solid var(--line); padding: 8px 12px calc(env(safe-area-inset-bottom) + 10px); }
+  .md { background: var(--card); border-radius: 14px; padding: 16px; word-break: break-word; }
+  .md h1 { font-size: 22px; margin: 0 0 10px; } .md h2 { font-size: 19px; margin: 18px 0 6px; } .md h3 { font-size: 17px; margin: 14px 0 4px; }
+  .md p { margin: 6px 0; } .md ul, .md ol { margin: 6px 0; padding-left: 22px; }
+  .md table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 8px 0; } .md th, .md td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .md img { max-width: 100%; border-radius: 10px; display: block; margin: 8px 0 2px; }
+  .md blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--soft); border-radius: 6px; }
+  .fname { font-size: 14px; color: var(--sub); margin: 0 2px 10px; word-break: break-all; }
+  label.field { display: block; margin: 16px 0 6px; font-weight: 600; }
+  input[type=password], select { width: 100%; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; min-height: 48px; }
+  .switch { display: flex; align-items: center; justify-content: space-between; background: var(--card); border-radius: 12px; padding: 12px 14px; margin-top: 16px; }
+  .switch input { width: 24px; height: 24px; }
+  .small { font-size: 14px; color: var(--sub); margin: 6px 2px; }
+  .hist { font-size: 14px; color: var(--sub); padding-left: 20px; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-mode="일기">일기</button>
+    <button role="tab" data-mode="대화">대화</button>
+    <button role="tab" data-mode="자료">자료</button>
+  </div>
+  <button class="icon-btn" id="openSettings" aria-label="설정">⚙︎</button>
+</header>
+
+<main id="chat"></main>
+<div class="strip" id="strip"></div>
+
+<footer>
+  <div class="row">
+    <button class="icon-btn" id="photoBtn" aria-label="사진 넣기">📷</button>
+    <button class="icon-btn" id="linkBtn" aria-label="링크 붙여넣기" hidden>🔗</button>
+    <textarea id="input" rows="1" placeholder="말해 주세요"></textarea>
+    <button class="send" id="sendBtn" aria-label="보내기">▶</button>
+    <button class="mic" id="micBtn" aria-label="말하기">🎤</button>
+  </div>
+  <p class="hint" id="hint"></p>
+  <button class="big" id="makeBtn">정리해서 저장</button>
+  <input type="file" id="pick" accept="image/*" multiple>
+</footer>
+
+<!-- 초안 화면 -->
+<section class="sheet" id="draftSheet">
+  <div class="head"><button class="icon-btn" id="draftBack" aria-label="돌아가기">←</button><h2>저장할 노트</h2></div>
+  <div class="body">
+    <p class="fname" id="draftName"></p>
+    <div class="md" id="draftView"></div>
+    <label class="switch" id="keepShotsRow" hidden><span>캡처 그림도 같이 저장</span><input type="checkbox" id="keepShots"></label>
+  </div>
+  <div class="foot">
+    <p class="hint" id="draftHint"></p>
+    <div class="row">
+      <textarea id="fixInput" rows="1" placeholder="고칠 곳 말하기"></textarea>
+      <button class="send" id="fixSend" aria-label="고치기">▶</button>
+      <button class="mic" id="fixMic" aria-label="고칠 곳 말하기">🎤</button>
+    </div>
+    <button class="big" id="saveBtn">이대로 저장</button>
+    <div id="confirmRow" hidden>
+            <button class="big" id="confirmYes">네, 지워도 돼요</button>
+      <button class="big light" id="confirmNo">아직이요</button>
+    </div>
+  </div>
+</section>
+
+<!-- 설정 화면 -->
+<section class="sheet" id="settingsSheet">
+  <div class="head"><button class="icon-btn" id="settingsBack" aria-label="닫기">←</button><h2>설정</h2></div>
+  <div class="body">
+    <label class="field" for="keyInput">API 키</label>
+    <input type="password" id="keyInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…">
+    <button class="big light" id="pasteKey">붙여넣기</button>
+    <p class="small" id="keyState"></p>
+    <p class="small">키는 이 기기에만 저장됩니다. 대화와 사진은 정리를 위해 클로드(Anthropic)로만 전송됩니다.</p>
+
+    <label class="field" for="modelSel">클로드 모델</label>
+    <select id="modelSel"></select>
+
+    <label class="switch"><span>클로드 답을 소리로 읽기</span><input type="checkbox" id="speakToggle"></label>
+
+    <button class="big light" id="resetBtn">지금 모드의 대화 새로 시작</button>
+
+    <label class="field">최근 저장</label>
+    <ol class="hist" id="hist"></ol>
+  </div>
+</section>
+
+<script src="core.js?v=3"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const MODES = ['일기', '대화', '자료'];
+const GREETING = {
+  '일기': '오늘 하루 어땠어요? 편하게 말씀해 주세요.',
+  '대화': '어떤 이야기를 정리해 볼까요?',
+  '자료': '캡처를 넣거나 링크를 붙여 주세요. 무엇이고 왜 저장하는지도 한마디 해 주세요.',
+};
+
+// ---------- 설정 ----------
+const Settings = {
+  get() {
+    let s = {};
+    try { s = JSON.parse(localStorage.getItem('vm.settings') || '{}'); } catch (e) {}
+    return { apiKey: s.apiKey || '', model: s.model || Core.DEFAULT_MODEL, speak: s.speak !== false };
+  },
+  set(partial) { localStorage.setItem('vm.settings', JSON.stringify({ ...Settings.get(), ...partial })); },
+};
+
+// ---------- 상태 (모드마다 따로 보관) ----------
+function today() { return Core.stamp(new Date()).slice(0, 10); }
+function blankMode() { return { turns: [], links: [], draft: null, day: '' }; }
+let state = { mode: '일기', byMode: {} };
+function loadState() {
+  try { const s = JSON.parse(localStorage.getItem('vm.state') || 'null'); if (s && s.byMode) state = s; } catch (e) {}
+  for (const m of MODES) { if (!state.byMode[m]) state.byMode[m] = blankMode(); if (state.byMode[m].turns.length && !state.byMode[m].day) state.byMode[m].day = today(); }
+  if (!MODES.includes(state.mode)) state.mode = '일기';
+}
+function saveState() { try { localStorage.setItem('vm.state', JSON.stringify(state)); } catch (e) {} }
+const cur = () => state.byMode[state.mode];
+let busy = false;
+
+// ---------- 사진 (IndexedDB) ----------
+const Photos = (() => {
+  const MAX = 10, EDGE = 1600;
+  let dbp;
+  function db() {
+    if (!dbp) dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('vm-photos', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id', autoIncrement: true });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  async function tx(mode, fn) {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('photos', mode); const out = fn(t.objectStore('photos'));
+      t.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined); t.onerror = () => rej(t.error);
+    });
+  }
+  async function toJpeg(file) {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, EDGE / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    if (bmp.close) bmp.close();
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.8));
+    if (!blob) throw new Error('변환 실패');
+    return blob;
+  }
+  function toBase64(blob) {
+    return new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1]); f.onerror = () => rej(f.error); f.readAsDataURL(blob); });
+  }
+  async function all() { return (await tx('readonly', s => s.getAll())) || []; }
+  async function list(mode = state.mode) {
+    const rows = (await all()).filter(r => r.mode === mode);
+    return Promise.all(rows.map(async r => ({ id: r.id, blob: r.blob, base64: await toBase64(r.blob) })));
+  }
+  async function count(mode = state.mode) { return (await all()).filter(r => r.mode === mode).length; }
+  async function add(files, mode = state.mode) {
+    let added = 0, skipped = 0, over = 0;
+    let n = await count(mode);
+    for (const f of Array.from(files)) {
+      if (n >= MAX) { over++; continue; }
+      try { const blob = await toJpeg(f); await tx('readwrite', s => s.add({ mode, blob })); added++; n++; }
+      catch (e) { skipped++; }
+    }
+    return { added, skipped, over };
+  }
+  async function remove(id) { await tx('readwrite', s => s.delete(id)); }
+  async function clear(mode = state.mode) {
+    const rows = (await all()).filter(r => r.mode === mode);
+    await tx('readwrite', s => { rows.forEach(r => s.delete(r.id)); });
+  }
+  return { add, list, remove, clear, count, MAX };
+})();
+
+// ---------- 소리로 읽기 ----------
+let speechUnlocked = false;
+function unlockSpeech() {
+  if (speechUnlocked || !('speechSynthesis' in window)) return;
+  speechUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {}
+}
+function stopSpeaking() { if ('speechSynthesis' in window) try { speechSynthesis.cancel(); } catch (e) {} }
+function speak(text) {
+  if (!Settings.get().speak || !('speechSynthesis' in window)) return;
+  const t = Core.forSpeech(text);
+  if (!t) return;
+  stopSpeaking();
+  const u = new SpeechSynthesisUtterance(t);
+  u.lang = 'ko-KR';
+  const ko = speechSynthesis.getVoices().find(v => v.lang && v.lang.startsWith('ko'));
+  if (ko) u.voice = ko;
+  speechSynthesis.speak(u);
+}
+
+// ---------- 말하기 ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null;
+let srBlocked = false;   // 이번에 앱을 연 동안만 기억
+function dictationFallback(inputEl, hintEl) {
+  hintEl.textContent = '키보드의 마이크 버튼을 눌러 말한 뒤 ▶를 눌러 주세요.';
+  inputEl.focus();
+}
+function startListening(inputEl, micEl, hintEl, onDone) {
+  unlockSpeech(); stopSpeaking();
+  if (recog) { try { recog.stop(); } catch (e) {} return; }
+  if (!SR || srBlocked) return dictationFallback(inputEl, hintEl);
+  const r = new SR();
+  r.lang = 'ko-KR'; r.interimResults = true; r.continuous = false;
+  const before = inputEl.value ? inputEl.value.trim() + ' ' : '';
+  let heard = '', failed = false;
+  r.onresult = e => { heard = Array.from(e.results).map(x => x[0].transcript).join(''); inputEl.value = before + heard; autoGrow(inputEl); };
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { failed = true; srBlocked = true; dictationFallback(inputEl, hintEl); }
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') hintEl.textContent = '잘 듣지 못했어요. 다시 눌러 주세요.';
+  };
+  r.onend = () => {
+    recog = null; micEl.classList.remove('on');
+    if (!failed && heard.trim()) { hintEl.textContent = ''; onDone(); }
+  };
+  try { r.start(); recog = r; micEl.classList.add('on'); hintEl.textContent = '듣고 있어요…'; }
+  catch (e) { recog = null; micEl.classList.remove('on'); hintEl.textContent = '마이크를 켜지 못했어요. 다시 눌러 주세요.'; }
+}
+
+// ---------- 화면 그리기 ----------
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function autoGrow(el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px'; }
+
+function renderTabs() {
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mode === state.mode)));
+  $('linkBtn').hidden = state.mode !== '자료';
+}
+function renderChat(extraNote) {
+  const el = $('chat'); el.innerHTML = '';
+  const m = cur();
+  const greet = document.createElement('div'); greet.className = 'bubble assistant'; greet.textContent = GREETING[state.mode]; el.appendChild(greet);
+  for (const t of m.turns) {
+    const d = document.createElement('div');
+    d.className = t.kind === 'note' ? 'note' : 'bubble ' + t.role;
+    d.textContent = t.text; el.appendChild(d);
+  }
+  if (m.turns.length && m.day && m.day !== today()) {
+    const box = document.createElement('div'); box.className = 'note error';
+    const p = document.createElement('div'); p.textContent = `${m.day}에 하던 대화가 남아 있어요. 이어서 하면 그 내용도 함께 저장됩니다.`;
+    const go = document.createElement('button'); go.className = 'big light'; go.textContent = '이어서 하기';
+    go.onclick = () => { m.day = today(); saveState(); renderChat(); };
+    const fresh = document.createElement('button'); fresh.className = 'big light'; fresh.textContent = '새로 시작';
+    fresh.onclick = () => resetMode();
+    box.append(p, go, fresh); el.appendChild(box);
+  }
+  if (extraNote) { const d = document.createElement('div'); d.className = 'note ' + (extraNote.cls || ''); d.textContent = extraNote.text; el.appendChild(d); }
+  el.scrollTop = el.scrollHeight;
+  $('makeBtn').disabled = busy || !m.turns.some(t => t.role === 'user');
+  $('makeBtn').textContent = m.draft ? '저장할 노트 다시 보기' : '정리해서 저장';
+}
+async function renderStrip() {
+  const el = $('strip'); el.innerHTML = '';
+  for (const p of await Photos.list()) {
+    const w = document.createElement('div'); w.className = 'ph';
+    const img = document.createElement('img'); img.src = URL.createObjectURL(p.blob); img.alt = '넣은 사진';
+    const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕'; x.setAttribute('aria-label', '사진 빼기');
+    x.onclick = async () => { await Photos.remove(p.id); cur().draft = null; saveState(); renderStrip(); renderChat(); };
+    w.append(img, x); el.appendChild(w);
+  }
+  cur().links.forEach((l, i) => {
+    const c = document.createElement('div'); c.className = 'chip';
+    const s = document.createElement('span'); s.textContent = '🔗 ' + l;
+    const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', '링크 빼기');
+    x.onclick = () => { cur().links.splice(i, 1); cur().draft = null; saveState(); renderStrip(); renderChat(); };
+    c.append(s, x); el.appendChild(c);
+  });
+}
+function setBusy(b, text) {
+  busy = b;
+  ['sendBtn', 'micBtn', 'makeBtn', 'fixSend', 'fixMic', 'saveBtn'].forEach(id => { $(id).disabled = b; });
+  if (text !== undefined) { $('hint').textContent = text; $('draftHint').textContent = text; }
+}
+
+async function resetMode() {
+  if (busy) return;
+  if (!confirm(`${state.mode} 모드의 대화와 넣어 둔 사진·링크를 지우고 새로 시작할까요?`)) return;
+  try { await Photos.clear(); } catch (e) {}
+  state.byMode[state.mode] = blankMode(); saveState();
+  await renderStrip(); renderChat();
+}
+function touch() { const m = cur(); if (!m.day) m.day = today(); }
+
+// 대화용 turn 만 뽑기 (안내 줄 제외)
+function chatTurns() { return [{ role: 'assistant', text: GREETING[state.mode] }, ...cur().turns.filter(t => t.kind !== 'note')]; }
+function addLinks(text) {
+  const m = cur(); let added = 0;
+  for (const l of Core.extractLinks(text)) if (!m.links.includes(l)) { m.links.push(l); added++; }
+  return added;
+}
+
+// ---------- 대화 ----------
+async function sendUserText(text) {
+  text = String(text || '').trim();
+  if (!text || busy) return;
+  unlockSpeech();
+  const m = cur();
+  touch();
+  m.turns.push({ role: 'user', text });
+  if (state.mode === '자료' && addLinks(text)) renderStrip();
+  m.draft = null;
+  saveState(); renderChat();
+  setBusy(true, '클로드가 생각하고 있어요…');
+  const s = Settings.get();
+  try {
+    const reply = await Core.callClaude({
+      apiKey: s.apiKey, model: s.model, effort: 'low',
+      system: Core.chatSystemPrompt(state.mode, new Date()),
+      messages: Core.toApiMessages(chatTurns()),
+    });
+    m.turns.push({ role: 'assistant', text: reply });
+    saveState(); setBusy(false, ''); renderChat();
+    speak(reply);
+  } catch (e) {
+    setBusy(false, ''); renderChat({ cls: 'error', text: e.message });
+  }
+}
+
+// ---------- 초안 ----------
+let draftPhotos = [];   // 초안 화면에서 쓰는 사진 캐시 {name, blob, url}
+function photoNamesFor(stamp, n) { return Array.from({ length: n }, (_, i) => Core.photoFileName(stamp, i + 1)); }
+
+async function requestDraft(fixRequest) {
+  const m = cur(), s = Settings.get();
+  const photos = await Photos.list();
+  const stamp = m.draft ? m.draft.stamp : Core.stamp(new Date());
+  const names = photoNamesFor(stamp, photos.length);
+  const turns = [...chatTurns(), { role: 'user', text: Core.summaryPrompt(state.mode, { stamp, photoNames: names, links: m.links }) }];
+  if (fixRequest && m.draft) {
+    turns.push({ role: 'assistant', text: m.draft.raw });
+    turns.push({ role: 'user', text: `다음 요청대로 고쳐서, 같은 형식으로 노트 전체를 다시 출력해 주세요. 대화에 없는 내용은 더하지 않습니다.\n요청: ${fixRequest}` });
+  }
+  // 사진은 정리 지시문(첫 번째 추가 user 메시지)에 붙인다
+  const msgs = Core.toApiMessages(turns);
+  if (photos.length) {
+    const idx = fixRequest && m.draft ? msgs.length - 3 : msgs.length - 1;
+    const target = msgs[idx];
+    target.content = [
+      ...photos.map(p => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: p.base64 } })),
+      { type: 'text', text: target.content },
+    ];
+  }
+  const raw = await Core.callClaude({ apiKey: s.apiKey, model: s.model, effort: 'medium', system: Core.chatSystemPrompt(state.mode, new Date()).split('\n\n')[0] + '\n\n지금은 노트를 정리하는 단계입니다. 요청된 형식의 글만 출력합니다.', messages: msgs });
+  const parsed = Core.parseSummary(raw);
+  const meta = Core.takeMeta(parsed.body);
+  m.draft = { stamp, raw, title: parsed.title, tags: meta.tags, why: meta.why, body: meta.body, photoCount: photos.length };
+  saveState();
+}
+
+async function makeDraft() {
+  if (busy) return;
+  unlockSpeech(); stopSpeaking();
+  const m = cur();
+  if (m.draft) return openDraft();
+  setBusy(true, '노트로 정리하고 있어요…');
+  try { await requestDraft(); setBusy(false, ''); renderChat(); await openDraft(); }
+  catch (e) { setBusy(false, ''); renderChat({ cls: 'error', text: e.message }); }
+}
+
+function buildNote() {
+  const m = cur(), d = m.draft;
+  const isRef = state.mode === '자료';
+  let body = d.body;
+  const names = photoNamesFor(d.stamp, d.photoCount);
+  const savePhotos = d.photoCount > 0 && (!isRef || $('keepShots').checked);
+  if (isRef && savePhotos) body += '\n\n## 캡처\n' + names.map(n => `![[${n}]]`).join('\n');
+  // 저장하지 않는 사진의 끼워넣기는 빼고, 저장하는데 본문에 빠진 사진은 끝에 붙인다
+  if (!savePhotos) body = Core.stripPhotoEmbeds(body, names).replace(/\n{3,}/g, '\n\n');
+  else if (!isRef) body = Core.ensurePhotoEmbeds(body, names);
+  const note = Core.assembleNote(state.mode, {
+    stamp: d.stamp, title: d.title, body, tags: d.tags,
+    source: isRef ? (m.links[0] || '캡처') : undefined, why: d.why, waiting: isRef && m.links.length > 0,
+  });
+  return { note, savePhotos, names };
+}
+
+function mdToHtml(md, imgs) {
+  const lines = md.split('\n'); const out = []; let i = 0;
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a);
+  while (i < lines.length) {
+    const l = lines[i];
+    let m;
+    if ((m = /^!\[\[(.+?)\]\]\s*$/.exec(l.trim()))) { const u = imgs[m[1]]; out.push(u ? `<img src="${u}" alt="${esc(m[1])}">` : `<p class="small">(사진: ${esc(m[1])})</p>`); i++; }
+    else if ((m = /^(#{1,3})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++; }
+    else if (/^\s*\|.*\|\s*$/.test(l)) {
+      const rows = []; while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) { rows.push(lines[i]); i++; }
+      const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+      const body = rows.filter(r => !/^\s*\|[\s:|-]+\|\s*$/.test(r));
+      out.push('<table>' + body.map((r, n) => '<tr>' + cells(r).map(c => n === 0 ? `<th>${inline(c)}</th>` : `<td>${inline(c)}</td>`).join('') + '</tr>').join('') + '</table>');
+    }
+    else if (/^\s*>/.test(l)) { const q = []; while (i < lines.length && /^\s*>/.test(lines[i])) { q.push(lines[i].replace(/^\s*>\s?/, '').replace(/^\[![^\]]*\]\s*/, '')); i++; } out.push(`<blockquote>${q.filter(Boolean).map(inline).join('<br>')}</blockquote>`); }
+    else if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+      const ordered = /^\s*\d+\./.test(l); const items = [];
+      while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, '')); i++; }
+      out.push(`<${ordered ? 'ol' : 'ul'}>` + items.map(x => `<li>${inline(x)}</li>`).join('') + `</${ordered ? 'ol' : 'ul'}>`);
+    }
+    else if (l.trim() === '') { i++; }
+    else { out.push(`<p>${inline(l)}</p>`); i++; }
+  }
+  return out.join('');
+}
+
+async function openDraft() {
+  const m = cur(); if (!m.draft) return;
+  const photos = await Photos.list();
+  draftPhotos.forEach(p => URL.revokeObjectURL(p.url));
+  draftPhotos = photos.map((p, i) => ({ name: Core.photoFileName(m.draft.stamp, i + 1), blob: p.blob, url: URL.createObjectURL(p.blob) }));
+  $('keepShotsRow').hidden = !(state.mode === '자료' && photos.length > 0);
+  $('confirmRow').hidden = true; $('saveBtn').hidden = false;
+  $('keepShots').checked = false;
+  $('draftHint').textContent = '';
+  renderDraft();
+  $('draftSheet').classList.add('open');
+}
+function renderDraft() {
+  const { note } = buildNote();
+  $('draftName').textContent = '파일 이름: ' + note.name;
+  const imgs = Object.fromEntries(draftPhotos.map(p => [p.name, p.url]));
+  $('draftView').innerHTML = mdToHtml(note.content.replace(/^---\n[\s\S]*?\n---\n/, ''), imgs);
+}
+async function fixDraft(text) {
+  text = String(text || '').trim(); if (!text || busy) return;
+  setBusy(true, '고치고 있어요…');
+  try { await requestDraft(text); $('fixInput').value = ''; autoGrow($('fixInput')); setBusy(false, ''); renderDraft(); }
+  catch (e) { setBusy(false, ''); $('draftHint').textContent = e.message; }
+}
+
+// ---------- 저장 ----------
+function downloadFile(file) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function finishSave(noteName) {
+  let h = []; try { h = JSON.parse(localStorage.getItem('vm.history') || '[]'); } catch (e) {}
+  h.unshift({ name: noteName, at: Core.stamp(new Date()) });
+  localStorage.setItem('vm.history', JSON.stringify(h.slice(0, 10)));
+  try { await Photos.clear(); } catch (e) {}
+  state.byMode[state.mode] = blankMode();
+  saveState();
+  draftPhotos.forEach(p => URL.revokeObjectURL(p.url)); draftPhotos = [];
+  $('draftSheet').classList.remove('open');
+  await renderStrip();
+  renderChat({ cls: 'ok', text: '저장했어요: ' + noteName });
+}
+// 저장이 실제로 됐는지는 앱이 알 수 없으므로, 지우기 전에 꼭 물어본다
+function askSaved(noteName, hint) {
+  $('draftHint').textContent = hint;
+  $('saveBtn').hidden = true; $('confirmRow').hidden = false;
+  $('confirmYes').onclick = () => finishSave(noteName);
+  $('confirmNo').onclick = () => { $('confirmRow').hidden = true; $('saveBtn').hidden = false; $('draftHint').textContent = '노트는 그대로 있어요. 다시 저장할 수 있어요.'; };
+}
+let sharing = false;
+async function saveDraft() {
+  if (busy || sharing) return 'cancelled';
+  if (!cur().draft) { $('draftHint').textContent = '저장할 노트가 없어요. ←로 돌아가 다시 정리해 주세요.'; return 'cancelled'; }
+  const { note, savePhotos } = buildNote();
+  const photoFiles = savePhotos ? draftPhotos.map(p => new File([p.blob], p.name, { type: 'image/jpeg' })) : [];
+  let files = null;
+  // 공유 창의 "파일에 저장"은 아이폰·아이패드에만 있다. 맥은 내려받기로.
+  if (navigator.maxTouchPoints > 0 && navigator.share && navigator.canShare) {
+    for (const mime of ['text/markdown', 'text/plain']) {
+      const list = [new File([note.content], note.name, { type: mime }), ...photoFiles];
+      if (navigator.canShare({ files: list })) { files = list; break; }
+    }
+  }
+  if (files) {
+    sharing = true; $('saveBtn').disabled = true;
+    try { await navigator.share({ files }); }
+    catch (e) {
+      $('draftHint').textContent = e && e.name === 'AbortError'
+        ? '저장이 끝나지 않았어요. 다시 눌러 주세요. 노트는 그대로 있어요.'
+        : '저장하지 못했어요. 다시 눌러 주세요. 노트는 그대로 있어요.';
+      return 'cancelled';
+    } finally { sharing = false; $('saveBtn').disabled = false; }
+    askSaved(note.name, '「파일에 저장」으로 00_인박스에 넣으셨나요?');
+    return 'shared';
+  }
+  [new File([note.content], note.name, { type: 'text/markdown' }), ...photoFiles].forEach((f, i) => setTimeout(() => downloadFile(f), i * 400));
+  askSaved(note.name, '내려받은 파일을 옵시디언 볼트의 00_인박스 폴더로 옮겨 주세요.');
+  return 'downloaded';
+}
+
+// ---------- 설정 화면 ----------
+function openSettings() {
+  const s = Settings.get();
+  $('keyInput').value = s.apiKey;
+  $('keyState').textContent = s.apiKey ? '키가 저장되어 있어요.' : '아직 키가 없어요.';
+  $('modelSel').innerHTML = Core.MODELS.map(m => `<option value="${m.id}">${esc(m.label)}</option>`).join('');
+  $('modelSel').value = s.model;
+  $('speakToggle').checked = s.speak;
+  let h = []; try { h = JSON.parse(localStorage.getItem('vm.history') || '[]'); } catch (e) {}
+  $('hist').innerHTML = h.length ? h.map(x => `<li>${esc(x.name)}</li>`).join('') : '<li>아직 없어요</li>';
+  $('settingsSheet').classList.add('open');
+}
+function closeSettings() {
+  Settings.set({ apiKey: $('keyInput').value.trim(), model: $('modelSel').value, speak: $('speakToggle').checked });
+  $('settingsSheet').classList.remove('open');
+  renderChat(Settings.get().apiKey ? undefined : { cls: 'error', text: Core.errorMessage('nokey') });
+}
+
+// ---------- 연결 ----------
+function wire() {
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+    if (busy) return;
+    stopSpeaking(); state.mode = b.dataset.mode; saveState(); $('hint').textContent = '';
+    renderTabs(); renderChat(); renderStrip();
+  });
+  const input = $('input');
+  const send = () => { const t = input.value; input.value = ''; autoGrow(input); sendUserText(t); };
+  input.oninput = () => autoGrow(input);
+  $('sendBtn').onclick = send;
+  $('micBtn').onclick = () => startListening(input, $('micBtn'), $('hint'), send);
+  $('makeBtn').onclick = makeDraft;
+
+  $('photoBtn').onclick = () => $('pick').click();
+  $('pick').onchange = async e => {
+    const files = e.target.files; if (!files || !files.length || busy) { e.target.value = ''; return; }
+    const mode = state.mode, m = state.byMode[mode];
+    setBusy(true, '사진을 넣고 있어요…');
+    let r = { added: 0, skipped: 0, over: 0 };
+    try { r = await Photos.add(files, mode); } catch (err) { r.skipped = files.length; }
+    e.target.value = '';
+    const msg = [];
+    if (r.added) { msg.push(`사진 ${r.added}장을 넣었어요.`); if (!m.day) m.day = today(); m.turns.push({ role: 'user', text: `(사진 ${r.added}장을 넣었어요)` }); m.draft = null; saveState(); }
+    if (r.skipped) msg.push(`사진 ${r.skipped}장은 읽지 못했어요.`);
+    if (r.over) msg.push(`한 번에 ${Photos.MAX}장까지 넣을 수 있어요.`);
+    setBusy(false, msg.join(' '));
+    await renderStrip(); renderChat();
+  };
+  $('linkBtn').onclick = async () => {
+    let text = '';
+    try { text = await navigator.clipboard.readText(); } catch (e) {}
+    const links = Core.extractLinks(text);
+    if (!links.length) { $('hint').textContent = '복사해 둔 링크를 찾지 못했어요. 입력칸을 길게 눌러 붙여넣어 주세요.'; input.focus(); return; }
+    if (addLinks(text)) { touch(); cur().turns.push({ role: 'user', text: '링크를 넣었어요: ' + links.join(' ') }); cur().draft = null; saveState(); }
+    $('hint').textContent = `링크 ${links.length}개를 넣었어요.`;
+    renderStrip(); renderChat();
+  };
+
+  $('draftBack').onclick = () => { stopSpeaking(); $('draftSheet').classList.remove('open'); renderChat(); };
+  const fix = $('fixInput');
+  fix.oninput = () => autoGrow(fix);
+  $('fixSend').onclick = () => fixDraft(fix.value);
+  $('fixMic').onclick = () => startListening(fix, $('fixMic'), $('draftHint'), () => fixDraft(fix.value));
+  $('saveBtn').onclick = saveDraft;
+  $('keepShots').onchange = renderDraft;
+
+  $('openSettings').onclick = openSettings;
+  $('resetBtn').onclick = async () => { await resetMode(); closeSettings(); };
+  $('settingsBack').onclick = closeSettings;
+  $('pasteKey').onclick = async () => {
+    try { const t = (await navigator.clipboard.readText()).trim(); if (t) { $('keyInput').value = t; $('keyState').textContent = '붙여넣었어요. ←를 누르면 저장됩니다.'; } }
+    catch (e) { $('keyState').textContent = '붙여넣지 못했어요. 입력칸을 길게 눌러 붙여넣어 주세요.'; $('keyInput').focus(); }
+  };
+}
+
+loadState(); wire(); renderTabs(); renderStrip();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+renderChat(Settings.get().apiKey ? undefined : { cls: 'error', text: Core.errorMessage('nokey') });
+</script>
+</body>
+</html>
